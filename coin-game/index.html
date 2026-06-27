@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>3D 동전 던지기</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; user-select:none; -webkit-user-select:none;
+      -webkit-tap-highlight-color:transparent; }
+  html,body { width:100%; height:100%; overflow:hidden; font-family:'Segoe UI','Malgun Gothic',sans-serif;
+      touch-action:manipulation; overscroll-behavior:none; }
+  body {
+    background: radial-gradient(circle at 50% 30%, #2a3a6a 0%, #131a30 60%, #0a0e1a 100%);
+    color:#fff;
+  }
+  /* 노치/홈바 안전영역 */
+  .hud-top { padding-top:max(14px, env(safe-area-inset-top)); }
+  .tabbar  { padding-bottom:max(10px, env(safe-area-inset-bottom)); }
+
+  /* ===== 작은 화면(폰) 대응 ===== */
+  @media (max-width:560px){
+    .money-box { padding:7px 14px; top:8px; }
+    .money-box .coins { font-size:21px; }
+    .money-box .sub { font-size:10px; }
+    .money-box .streak { font-size:10px; }
+    .hud-top { padding:8px; }
+    .btn { padding:9px 11px; font-size:12px; }
+    .rebirth-btn small { font-size:9px; display:block; }
+    .tab { padding:10px 0; font-size:13px; }
+    .tab .ic { font-size:18px; }
+    .modal { padding:16px; width:94vw; max-height:80vh; }
+    .modal h2 { font-size:19px; }
+    .card .emoji { font-size:26px; width:34px; }
+    .card .info .t { font-size:14px; }
+    .card .info .d { font-size:11px; }
+    .hint { font-size:12px; bottom:84px; }
+  }
+  #scene { position:fixed; inset:0; z-index:0; }
+
+  /* ===== 상단 HUD ===== */
+  .hud-top {
+    position:fixed; top:0; left:0; right:0; z-index:10;
+    display:flex; justify-content:space-between; align-items:flex-start;
+    padding:14px; pointer-events:none;
+  }
+  .panel { pointer-events:auto; }
+
+  .money-box {
+    position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:10;
+    background:rgba(10,15,30,.75); border:1px solid #ffd54a55; border-radius:14px;
+    padding:10px 22px; text-align:center; backdrop-filter:blur(6px);
+  }
+  .money-box .coins { font-size:26px; font-weight:800; color:#ffd54a; }
+  .money-box .sub { font-size:11px; opacity:.7; margin-top:2px; }
+
+  .btn {
+    cursor:pointer; border:none; border-radius:12px; color:#fff; font-weight:700;
+    padding:12px 16px; font-size:14px; transition:.15s; backdrop-filter:blur(6px);
+  }
+  .btn:active { transform:scale(.95); }
+  .btn:disabled { opacity:.4; cursor:not-allowed; }
+
+  .rebirth-btn {
+    background:linear-gradient(135deg,#9b5cff,#ff5ca8);
+    box-shadow:0 4px 18px #9b5cff66; text-align:right; line-height:1.3;
+  }
+  .rebirth-btn small { font-weight:500; opacity:.85; font-size:11px; }
+
+  .skin-btn {
+    background:linear-gradient(135deg,#2bd4c4,#2b8fd4);
+    box-shadow:0 4px 18px #2bd4c466;
+  }
+
+  /* ===== 하단 탭 ===== */
+  .tabbar {
+    position:fixed; bottom:0; left:0; right:0; z-index:10;
+    display:flex; gap:8px; padding:10px; justify-content:center;
+  }
+  .tab {
+    flex:1; max-width:160px; padding:14px 0; border-radius:14px 14px 0 0;
+    background:rgba(10,15,30,.8); border:1px solid #ffffff22; border-bottom:none;
+    text-align:center; cursor:pointer; font-weight:700; font-size:15px; transition:.15s;
+  }
+  .tab:hover { background:rgba(40,55,95,.9); }
+  .tab .ic { font-size:20px; display:block; }
+
+  /* ===== 모달 ===== */
+  .modal-bg {
+    position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.55);
+    display:none; align-items:center; justify-content:center; backdrop-filter:blur(3px);
+  }
+  .modal-bg.show { display:flex; }
+  .modal {
+    width:min(560px,92vw); max-height:82vh; overflow-y:auto;
+    background:linear-gradient(180deg,#1a2342,#121829);
+    border:1px solid #ffffff22; border-radius:18px; padding:20px;
+    box-shadow:0 20px 60px #000a;
+  }
+  .modal h2 { font-size:22px; margin-bottom:4px; }
+  .modal .desc { font-size:12px; opacity:.65; margin-bottom:16px; }
+  .modal .close {
+    float:right; cursor:pointer; font-size:22px; opacity:.6; line-height:1;
+  }
+  .modal .close:hover { opacity:1; }
+
+  .card {
+    background:rgba(255,255,255,.05); border:1px solid #ffffff15;
+    border-radius:12px; padding:12px 14px; margin-bottom:10px;
+    display:flex; align-items:center; gap:12px;
+  }
+  .card .emoji { font-size:30px; width:42px; text-align:center; flex-shrink:0; }
+  .card .info { flex:1; }
+  .card .info .t { font-weight:700; font-size:15px; }
+  .card .info .d { font-size:12px; opacity:.7; margin-top:2px; }
+  .card.locked { opacity:.5; }
+  .card.done { border-color:#5fdc7a66; background:#5fdc7a18; }
+
+  .mini-btn {
+    cursor:pointer; border:none; border-radius:9px; padding:8px 14px;
+    font-weight:700; font-size:13px; color:#fff; white-space:nowrap;
+    background:linear-gradient(135deg,#ffd54a,#ff9f1c); color:#3a2400;
+  }
+  .mini-btn:active { transform:scale(.94); }
+  .mini-btn:disabled { opacity:.4; cursor:not-allowed; filter:grayscale(.5); }
+  .mini-btn.sell { background:linear-gradient(135deg,#ff7a7a,#ff4a4a); color:#fff; }
+  .mini-btn.equipped { background:#5fdc7a; color:#06340f; }
+
+  .stock-row { flex-direction:column; align-items:stretch; }
+  .stock-head { display:flex; align-items:center; gap:12px; }
+  .stock-price { font-weight:800; font-size:16px; }
+  .up { color:#5fdc7a; } .down { color:#ff7a7a; }
+  .spark { width:100%; height:38px; margin-top:8px; }
+  .stock-actions { display:flex; gap:8px; margin-top:10px; align-items:center; }
+  .stock-actions input {
+    width:64px; padding:7px; border-radius:8px; border:1px solid #ffffff33;
+    background:#0c1020; color:#fff; text-align:center; font-weight:700;
+  }
+  .hold-tag { font-size:11px; opacity:.7; margin-left:auto; }
+
+  /* 토스트 */
+  #toast-wrap { position:fixed; top:80px; left:50%; transform:translateX(-50%); z-index:100;
+    display:flex; flex-direction:column; gap:8px; align-items:center; pointer-events:none; }
+  .toast {
+    background:rgba(20,28,50,.95); border:1px solid #ffd54a66; color:#fff;
+    padding:10px 18px; border-radius:30px; font-weight:700; font-size:14px;
+    box-shadow:0 6px 20px #0008; animation:pop .3s; }
+  .toast.ach { border-color:#5fdc7a; background:rgba(20,50,30,.95); }
+  @keyframes pop { from{transform:translateY(-12px);opacity:0;} to{transform:translateY(0);opacity:1;} }
+
+  .hint { position:fixed; bottom:90px; left:50%; transform:translateX(-50%); z-index:5;
+    font-size:14px; opacity:.65; text-align:center; }
+  .streak { font-size:12px; opacity:.8; margin-top:4px; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<!-- 상단 -->
+<div class="money-box">
+  <div class="coins"><span id="coinCount">0</span> 🪙</div>
+  <div class="sub">던진 횟수 <span id="flipCount">0</span> · 던질 때 +<span id="perFlip">1</span> · 환생 Lv.<span id="rebirthLv">0</span></div>
+  <div class="streak">연속 성공 <span id="winStreak">0</span> · 연속 실패 <span id="loseStreak">0</span></div>
+</div>
+
+<div class="hud-top">
+  <button class="btn skin-btn panel" id="skinBtn">🎨 스킨 장착</button>
+  <button class="btn rebirth-btn panel" id="rebirthBtn">
+    ✨ 환생 <small id="rebirthReq"></small>
+  </button>
+</div>
+
+<div class="hint" id="hint">👆 동전을 클릭해서 던지세요!</div>
+
+<!-- 하단 탭 -->
+<div class="tabbar">
+  <div class="tab" data-modal="ach"><span class="ic">🏆</span>업적</div>
+  <div class="tab" data-modal="shop"><span class="ic">🛒</span>상점</div>
+  <div class="tab" data-modal="stock"><span class="ic">📈</span>주식</div>
+</div>
+
+<!-- 모달들 -->
+<div class="modal-bg" id="modal-ach"><div class="modal">
+  <span class="close" data-close>✕</span><h2>🏆 업적</h2>
+  <div class="desc">특정 조건을 달성하면 스킨을 보상으로 받습니다.</div>
+  <div id="achList"></div>
+</div></div>
+
+<div class="modal-bg" id="modal-shop"><div class="modal">
+  <span class="close" data-close>✕</span><h2>🛒 상점</h2>
+  <div class="desc">코인으로 버프 · 아이템 · 스킨을 구매하세요. (스킨은 외형/이펙트 전용)</div>
+  <div id="shopList"></div>
+</div></div>
+
+<div class="modal-bg" id="modal-stock"><div class="modal">
+  <span class="close" data-close>✕</span><h2>📈 주식</h2>
+  <div class="desc">실시간으로 시세가 변합니다. 싸게 사서 비싸게 파세요. 누적 수익 <b id="stockProfit">0</b> 🪙</div>
+  <div id="stockList"></div>
+</div></div>
+
+<div class="modal-bg" id="modal-skin"><div class="modal">
+  <span class="close" data-close>✕</span><h2>🎨 스킨 장착</h2>
+  <div class="desc">보유한 스킨을 동전에 장착합니다.</div>
+  <div id="skinList"></div>
+</div></div>
+
+<div id="toast-wrap"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* =========================================================
+   데이터 정의
+========================================================= */
+const SKINS = {
+  basic:   { name:'기본 동전',     emoji:'🪙', color:0xffd54a, edge:0xb8860b, metal:.7, rough:.35, effect:null,    desc:'평범한 금화.', faces:['$','1'] },
+  rusty:   { name:'녹슨 동전',     emoji:'🦠', color:0x7a8c5a, edge:0x4a5a30, metal:.3, rough:.8,  effect:'rust',  desc:'운이 너무 없을 때의 증표.', faces:['☠','×'] },
+  diamond: { name:'다이아몬드 동전', emoji:'💎', color:0x9fe8ff, edge:0x6fd0ff, metal:.9, rough:.05, effect:'sparkle', desc:'운이 너무 좋을 때의 증표.', faces:['♦','◆'] },
+  bitcoin: { name:'비트코인',       emoji:'🟠', color:0xf7931a, edge:0xb86a00, metal:.85,rough:.2,  effect:'gold',  desc:'주식으로 성공한 자의 코인.', faces:['₿','฿'] },
+  silver:  { name:'은빛 열쇠',      emoji:'🗝️', color:0xe8eef5, edge:0xaab4c4, metal:1.0, rough:.1,  effect:'rainbow', desc:'모든 업적을 정복한 자의 열쇠.', faces:['🗝️','🔑'] },
+  clover:  { name:'네잎클로버 동전', emoji:'🍀', color:0x4ad66b, edge:0x2a8c44, metal:.5, rough:.4,  effect:'clover', desc:'행운을 부르는 초록빛 동전.', faces:['🍀','☘'] },
+  currency:{ name:'화폐 스킨',       emoji:'💵', color:0x6fbf73, edge:0x3a6e3e, metal:.4, rough:.5,  effect:'money',  desc:'지폐 무늬가 새겨진 동전.', faces:['₩','円'] },
+};
+
+const ACHIEVEMENTS = {
+  unlucky:  { name:'운이 너무 없네', emoji:'🦠', desc:'동전 던지기 연속 5번 실패', reward:'rusty',   rewardName:'녹슨 동전 스킨' },
+  lucky:    { name:'운이 너무 많네', emoji:'💎', desc:'동전 던지기 연속 5번 성공', reward:'diamond', rewardName:'다이아몬드 동전 스킨' },
+  coinrich: { name:'코인 성공',     emoji:'🟠', desc:'주식으로 누적 1000코인 수익', reward:'bitcoin', rewardName:'비트코인 스킨' },
+  allclear: { name:'올 클리어',     emoji:'🗝️', desc:'위 모든 업적 달성',        reward:'silver',  rewardName:'은빛 열쇠 스킨' },
+};
+
+// 상점: 버프 / 아이템 / 스킨
+const SHOP = [
+  { id:'buff_mult', type:'buff', emoji:'💪', name:'동전 강화', desc:'던질 때 버는 코인 +1 (영구)', base:50, growth:1.6, max:50,
+    onBuy:()=>{ S.buffMult += 1; } },
+  { id:'buff_luck', type:'buff', emoji:'🍀', name:'행운의 부적', desc:'성공 확률 +2% (최대 +20%)', base:120, growth:2.0, max:10,
+    onBuy:()=>{ S.luck += 0.02; } },
+  { id:'item_auto', type:'item', emoji:'🤖', name:'자동 투척기', desc:'1초마다 동전을 자동으로 던짐', base:800, growth:1, max:1,
+    onBuy:()=>{ S.autoFlip = true; } },
+  { id:'item_x2',   type:'item', emoji:'⏫', name:'더블 보너스', desc:'성공 시 코인 획득 x2 (영구)', base:1500, growth:1, max:1,
+    onBuy:()=>{ S.doubleGain = true; } },
+  // 구매형 스킨 (외형/이펙트 전용)
+  { id:'skin_clover_shop', type:'skin', skin:'clover', emoji:'🍀', name:'네잎클로버 동전 (구매)', desc:'초록빛 외형 + 행운 이펙트', base:5000, growth:1, max:1,
+    onBuy:()=>{ unlockSkin('clover'); } },
+  { id:'skin_currency_shop', type:'skin', skin:'currency', emoji:'💵', name:'화폐 스킨 (구매)', desc:'지폐 무늬 외형 + 이펙트', base:8000, growth:1, max:1,
+    onBuy:()=>{ unlockSkin('currency'); } },
+];
+
+const STOCK_DEFS = [
+  { id:'DOGE', name:'도지', emoji:'🐶', price:120, vol:0.06 },
+  { id:'TECH', name:'테크주', emoji:'💻', price:850, vol:0.03 },
+  { id:'GOLD', name:'금', emoji:'🥇', price:2400, vol:0.015 },
+  { id:'MEME', name:'밈코인', emoji:'🚀', price:30, vol:0.12 },
+];
+
+/* =========================================================
+   상태 (저장/로드)
+========================================================= */
+const SAVE_KEY = 'coingame_v1';
+let S = {
+  coins: 0,
+  flips: 0,
+  rebirth: 0,
+  buffMult: 0,        // 상점 동전 강화 누적
+  luck: 0,            // 추가 성공확률
+  doubleGain: false,
+  autoFlip: false,
+  winStreak: 0,
+  loseStreak: 0,
+  bestWin: 0,
+  stockProfit: 0,
+  ownedSkins: ['basic'],
+  equipped: 'basic',
+  achieved: {},       // id:true
+  shopCount: {},      // id:count
+  stocks: {},         // id:{price, hist[], qty, avg}
+};
+
+function defaultStocks(){
+  const o = {};
+  STOCK_DEFS.forEach(d=>{ o[d.id] = { price:d.price, hist:[d.price], qty:0, avg:0 }; });
+  return o;
+}
+
+function load(){
+  try{
+    const raw = localStorage.getItem(SAVE_KEY);
+    if(raw){ S = Object.assign(S, JSON.parse(raw)); }
+  }catch(e){}
+  if(!S.stocks || !Object.keys(S.stocks).length) S.stocks = defaultStocks();
+  STOCK_DEFS.forEach(d=>{ if(!S.stocks[d.id]) S.stocks[d.id] = { price:d.price, hist:[d.price], qty:0, avg:0 }; });
+}
+function save(){ try{ localStorage.setItem(SAVE_KEY, JSON.stringify(S)); }catch(e){} }
+
+/* =========================================================
+   계산식
+========================================================= */
+function rebirthMult(){ return 1 + S.rebirth * 0.5; }              // 환생당 +50%
+function coinPerFlip(){
+  let v = (10 + S.buffMult) * rebirthMult();
+  return Math.floor(v);
+}
+function winChance(){ return Math.min(0.5 + S.luck, 0.95); }       // 기본 50%
+function shopCost(item){
+  const c = S.shopCount[item.id]||0;
+  return Math.floor(item.base * Math.pow(item.growth, c));
+}
+function rebirthCost(){
+  // 던진 횟수 + 코인 조건
+  const lv = S.rebirth;
+  return { flips: 50 + lv*50, coins: 1000 * Math.pow(3, lv) };
+}
+function canRebirth(){
+  const r = rebirthCost();
+  return S.flips >= r.flips && S.coins >= r.coins;
+}
+
+/* =========================================================
+   3D 동전 (Three.js)
+========================================================= */
+let renderer, scene, camera, coin, coinGroup, particles=[];
+let spinning=false, spinT=0, spinDur=0, startRot=0, targetRot=0, pendingResult=null;
+let idleSpin=0;
+
+function makeCoinTexture(face){
+  const c = document.createElement('canvas'); c.width=c.height=256;
+  const g = c.getContext('2d');
+  g.clearRect(0,0,256,256);
+  const sk = SKINS[S.equipped];
+  // 배경 원
+  g.fillStyle = '#0000';
+  // 문양
+  g.fillStyle = 'rgba(0,0,0,0.18)';
+  g.beginPath(); g.arc(128,128,110,0,7); g.fill();
+  const faces = sk.faces || ['+10원','-1원'];
+  const label = face==='H' ? faces[0] : faces[1];
+  g.fillStyle = 'rgba(255,255,255,0.32)';
+  g.font = `bold ${label.length<=2?150:64}px Georgia, serif`; g.textAlign='center'; g.textBaseline='middle';
+  g.fillText(label, 128, 138);
+  // 테두리 점
+  g.strokeStyle='rgba(0,0,0,0.25)'; g.lineWidth=8;
+  g.beginPath(); g.arc(128,128,118,0,7); g.stroke();
+  const tex = new THREE.CanvasTexture(c); return tex;
+}
+
+function buildCoin(){
+  if(coinGroup){ scene.remove(coinGroup); }
+  const sk = SKINS[S.equipped];
+  coinGroup = new THREE.Group();
+
+  const geo = new THREE.CylinderGeometry(1.4,1.4,0.22,64);
+  const edgeMat = new THREE.MeshStandardMaterial({ color:sk.edge, metalness:sk.metal, roughness:sk.rough });
+  const faceMatH = new THREE.MeshStandardMaterial({ color:sk.color, metalness:sk.metal, roughness:sk.rough, map:makeCoinTexture('H') });
+  const faceMatT = new THREE.MeshStandardMaterial({ color:sk.color, metalness:sk.metal, roughness:sk.rough, map:makeCoinTexture('T') });
+  // CylinderGeometry materials: [side, top, bottom]
+  coin = new THREE.Mesh(geo, [edgeMat, faceMatH, faceMatT]);
+  coin.rotation.x = Math.PI/2; // 동전이 화면을 바라보게
+  coinGroup.add(coin);
+
+  scene.add(coinGroup);
+  applyEffect(sk.effect);
+}
+
+function clearParticles(){ particles.forEach(p=>scene.remove(p.mesh)); particles=[]; }
+function applyEffect(effect){
+  clearParticles();
+  if(!effect) return;
+  const colors = {
+    rust:0x88aa44, sparkle:0xffffff, gold:0xffd54a, rainbow:0xff5ca8,
+    clover:0x4ad66b, money:0x7fcf83
+  };
+  const n = effect==='rainbow'? 40 : 24;
+  for(let i=0;i<n;i++){
+    const g = new THREE.SphereGeometry(effect==='sparkle'?0.04:0.06, 6,6);
+    const col = effect==='rainbow' ? new THREE.Color().setHSL(i/n,1,.6) : new THREE.Color(colors[effect]||0xffffff);
+    const m = new THREE.MeshBasicMaterial({ color:col, transparent:true, opacity:.9 });
+    const mesh = new THREE.Mesh(g,m);
+    const ang = Math.random()*7, rad = 1.8+Math.random()*1.2;
+    particles.push({ mesh, ang, rad, speed:0.3+Math.random()*0.6, y:(Math.random()-0.5)*2, bob:Math.random()*7 });
+    scene.add(mesh);
+  }
+}
+
+function initThree(){
+  const cv = document.getElementById('scene');
+  renderer = new THREE.WebGLRenderer({ canvas:cv, antialias:true, alpha:true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.1, 100);
+  camera.position.set(0,0,6);
+
+  scene.add(new THREE.AmbientLight(0xffffff,0.65));
+  const d1 = new THREE.DirectionalLight(0xffffff,1.1); d1.position.set(3,4,5); scene.add(d1);
+  const d2 = new THREE.PointLight(0x88aaff,0.8); d2.position.set(-4,-2,3); scene.add(d2);
+
+  buildCoin();
+  resize();
+  addEventListener('resize', resize);
+
+  // 클릭 → 던지기
+  cv.addEventListener('pointerdown', onCanvasClick);
+  animate();
+}
+function resize(){
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+}
+
+const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+function onCanvasClick(e){
+  pointer.x = (e.clientX/innerWidth)*2-1;
+  pointer.y = -(e.clientY/innerHeight)*2+1;
+  raycaster.setFromCamera(pointer, camera);
+  const hit = raycaster.intersectObject(coin, true);
+  if(hit.length) flip();
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = 0.016;
+  if(spinning){
+    spinT += dt;
+    const p = Math.min(spinT/spinDur, 1);
+    const ease = 1-Math.pow(1-p,3); // easeOutCubic
+    coinGroup.rotation.x = startRot + (targetRot-startRot)*ease;
+    coinGroup.position.y = Math.sin(p*Math.PI)*1.6; // 점프 아치
+    if(p>=1){ spinning=false; coinGroup.position.y=0; resolveFlip(); }
+  } else {
+    idleSpin += dt*0.5;
+    coinGroup.rotation.y = Math.sin(idleSpin)*0.25;
+  }
+  // 파티클
+  const t = performance.now()*0.001;
+  particles.forEach(pt=>{
+    pt.ang += pt.speed*dt;
+    pt.mesh.position.set(Math.cos(pt.ang)*pt.rad, pt.y+Math.sin(t*2+pt.bob)*0.3, Math.sin(pt.ang)*pt.rad*0.5);
+    pt.mesh.material.opacity = 0.5+Math.sin(t*4+pt.bob)*0.4;
+  });
+  renderer.render(scene,camera);
+}
+
+/* =========================================================
+   동전 던지기 로직
+========================================================= */
+function flip(){
+  if(spinning) return;
+  document.getElementById('hint').style.display='none';
+  const success = Math.random() < winChance();
+  pendingResult = success;
+  spinning = true; spinT = 0; spinDur = 1.1;
+  startRot = coinGroup.rotation.x;
+  // 여러 바퀴 + 결과 면
+  const spins = 4 + Math.floor(Math.random()*3);
+  // 앞(H)=top면이 카메라 향함. 결과에 따라 최종 각도 조정
+  const base = startRot + spins*Math.PI*2;
+  targetRot = base + (success ? 0 : Math.PI); // 성공이면 앞면, 실패면 뒷면
+  // 정규화
+  targetRot = Math.round(targetRot/Math.PI)*Math.PI;
+}
+
+function resolveFlip(){
+  S.flips++;
+  const success = pendingResult;
+  if(success){
+    S.winStreak++; S.loseStreak=0;
+    if(S.winStreak>S.bestWin) S.bestWin=S.winStreak;
+    let gain = coinPerFlip();
+    if(S.doubleGain) gain*=2;
+    S.coins += gain;
+    floatToast(`성공! +${gain} 🪙`);
+    if(S.winStreak>=5 && !S.achieved.lucky) grantAch('lucky');
+  } else {
+    S.loseStreak++; S.winStreak=0;
+    S.coins = Math.max(0, S.coins - 1);
+    floatToast(`실패… -1원`, false);
+    if(S.loseStreak>=5 && !S.achieved.unlucky) grantAch('unlucky');
+  }
+  checkAllClear();
+  refresh(); save();
+}
+
+/* =========================================================
+   업적
+========================================================= */
+function grantAch(id){
+  if(S.achieved[id]) return;
+  S.achieved[id] = true;
+  const a = ACHIEVEMENTS[id];
+  unlockSkin(a.reward);
+  toast(`🏆 업적 달성: ${a.name} → ${a.rewardName}`, true);
+  checkAllClear();
+  renderAch(); renderSkins(); save();
+}
+function checkAllClear(){
+  if(S.achieved.allclear) return;
+  if(S.achieved.unlucky && S.achieved.lucky && S.achieved.coinrich){
+    grantAch('allclear');
+  }
+}
+function unlockSkin(id){
+  if(!S.ownedSkins.includes(id)){ S.ownedSkins.push(id); }
+}
+
+/* =========================================================
+   환생
+========================================================= */
+function doRebirth(){
+  if(!canRebirth()) return;
+  S.rebirth++;
+  // 리셋되는 것: 코인, 던진 횟수, 상점 버프/아이템, 연속기록
+  S.coins=0; S.flips=0;
+  S.buffMult=0; S.luck=0; S.doubleGain=false; S.autoFlip=false;
+  S.shopCount={};
+  S.winStreak=0; S.loseStreak=0;
+  // 유지: 스킨, 업적, 주식, 환생레벨
+  toast(`✨ 환생! 이제 동전 수익 x${rebirthMult().toFixed(1)}`, true);
+  refresh(); renderShop(); save();
+}
+
+/* =========================================================
+   주식 (실시간 시세)
+========================================================= */
+function tickStocks(){
+  STOCK_DEFS.forEach(d=>{
+    const s = S.stocks[d.id];
+    const drift = (Math.random()-0.5)*2*d.vol;
+    const trend = (Math.random()<0.5?-1:1)*d.vol*0.3;
+    s.price = Math.max(1, s.price * (1+drift+trend));
+    s.hist.push(s.price);
+    if(s.hist.length>40) s.hist.shift();
+  });
+  if(isOpen('stock')) renderStocks();
+  save();
+}
+function buyStock(id, qty){
+  const s = S.stocks[id]; const cost = Math.ceil(s.price*qty);
+  if(qty<=0 || S.coins<cost){ toast('코인이 부족합니다',false); return; }
+  S.coins-=cost;
+  const totalCost = s.avg*s.qty + cost;
+  s.qty+=qty; s.avg = totalCost/s.qty;
+  refresh(); renderStocks(); save();
+}
+function sellStock(id, qty){
+  const s = S.stocks[id];
+  if(qty<=0 || s.qty<qty){ toast('보유 수량 부족',false); return; }
+  const gain = Math.floor(s.price*qty);
+  const profit = Math.floor((s.price - s.avg)*qty);
+  S.coins+=gain; s.qty-=qty;
+  if(s.qty<=0) s.avg=0;
+  if(profit>0){ S.stockProfit+=profit; if(S.stockProfit>=1000 && !S.achieved.coinrich) grantAch('coinrich'); }
+  toast(`매도 +${gain}🪙 (수익 ${profit>=0?'+':''}${profit})`, profit>=0);
+  refresh(); renderStocks(); save();
+}
+
+/* =========================================================
+   UI 렌더링
+========================================================= */
+const $ = id=>document.getElementById(id);
+function refresh(){
+  $('coinCount').textContent = Math.floor(S.coins).toLocaleString();
+  $('flipCount').textContent = S.flips;
+  $('perFlip').textContent = coinPerFlip()*(S.doubleGain?2:1);
+  $('rebirthLv').textContent = S.rebirth;
+  $('winStreak').textContent = S.winStreak;
+  $('loseStreak').textContent = S.loseStreak;
+  const r = rebirthCost();
+  $('rebirthReq').textContent = `(${S.flips}/${r.flips}회 · ${Math.floor(S.coins).toLocaleString()}/${r.coins.toLocaleString()}🪙)`;
+  $('rebirthBtn').disabled = !canRebirth();
+  $('stockProfit').textContent = Math.floor(S.stockProfit).toLocaleString();
+}
+
+function renderAch(){
+  const el = $('achList'); el.innerHTML='';
+  Object.entries(ACHIEVEMENTS).forEach(([id,a])=>{
+    const done = S.achieved[id];
+    let prog='';
+    if(id==='unlucky') prog=`현재 연속 실패 ${S.loseStreak}/5`;
+    if(id==='lucky')   prog=`현재 연속 성공 ${S.winStreak}/5`;
+    if(id==='coinrich')prog=`주식 누적수익 ${Math.floor(S.stockProfit)}/1000`;
+    if(id==='allclear')prog=`달성 업적 ${['unlucky','lucky','coinrich'].filter(k=>S.achieved[k]).length}/3`;
+    el.innerHTML += `<div class="card ${done?'done':''}">
+      <div class="emoji">${a.emoji}</div>
+      <div class="info"><div class="t">${a.name} ${done?'✅':''}</div>
+      <div class="d">${a.desc} · 보상: ${a.rewardName}<br>${done?'<b style="color:#5fdc7a">달성 완료!</b>':prog}</div></div>
+    </div>`;
+  });
+}
+
+function renderShop(){
+  const el = $('shopList'); el.innerHTML='';
+  SHOP.forEach(item=>{
+    const count = S.shopCount[item.id]||0;
+    const maxed = count>=item.max;
+    const cost = shopCost(item);
+    const afford = S.coins>=cost;
+    let label = maxed ? '보유함' : `${cost.toLocaleString()} 🪙`;
+    if(item.max>1 && !maxed) label += ` (${count}/${item.max})`;
+    el.innerHTML += `<div class="card ${maxed?'done':''}">
+      <div class="emoji">${item.emoji}</div>
+      <div class="info"><div class="t">${item.name}</div><div class="d">${item.desc}</div></div>
+      <button class="mini-btn" data-buy="${item.id}" ${(maxed||!afford)?'disabled':''}>${label}</button>
+    </div>`;
+  });
+}
+
+function sparkline(hist){
+  const w=520,h=38, min=Math.min(...hist), max=Math.max(...hist), rng=(max-min)||1;
+  const up = hist[hist.length-1]>=hist[0];
+  const pts = hist.map((v,i)=>`${(i/(hist.length-1))*w},${h-((v-min)/rng)*(h-4)-2}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <polyline points="${pts}" fill="none" stroke="${up?'#5fdc7a':'#ff7a7a'}" stroke-width="2"/></svg>`;
+}
+function renderStocks(){
+  const el = $('stockList'); el.innerHTML='';
+  STOCK_DEFS.forEach(d=>{
+    const s = S.stocks[d.id];
+    const prev = s.hist[s.hist.length-2]||s.price;
+    const chg = ((s.price-prev)/prev*100);
+    const cls = chg>=0?'up':'down';
+    el.innerHTML += `<div class="card stock-row">
+      <div class="stock-head">
+        <div class="emoji">${d.emoji}</div>
+        <div class="info"><div class="t">${d.name} <span class="${cls}">${chg>=0?'▲':'▼'}${Math.abs(chg).toFixed(2)}%</span></div>
+        <div class="d stock-price">${Math.floor(s.price).toLocaleString()} 🪙</div></div>
+        <div class="hold-tag">보유 ${s.qty}주${s.qty>0?` · 평단 ${Math.floor(s.avg)}`:''}</div>
+      </div>
+      ${sparkline(s.hist)}
+      <div class="stock-actions">
+        <input type="number" min="1" value="1" id="qty-${d.id}">
+        <button class="mini-btn" data-buystock="${d.id}">매수</button>
+        <button class="mini-btn sell" data-sellstock="${d.id}">매도</button>
+      </div>
+    </div>`;
+  });
+}
+
+function renderSkins(){
+  const el = $('skinList'); el.innerHTML='';
+  Object.entries(SKINS).forEach(([id,sk])=>{
+    const owned = S.ownedSkins.includes(id);
+    const eq = S.equipped===id;
+    el.innerHTML += `<div class="card ${owned?'':'locked'}">
+      <div class="emoji">${sk.emoji}</div>
+      <div class="info"><div class="t">${sk.name}</div><div class="d">${sk.desc}${owned?'':' · 🔒 미보유'}</div></div>
+      <button class="mini-btn ${eq?'equipped':''}" data-equip="${id}" ${(!owned||eq)?'disabled':''}>${eq?'장착중':'장착'}</button>
+    </div>`;
+  });
+}
+
+/* =========================================================
+   토스트 / 알림
+========================================================= */
+function toast(msg, ach=false){
+  const t = document.createElement('div');
+  t.className = 'toast'+(ach?' ach':''); t.textContent=msg;
+  $('toast-wrap').appendChild(t);
+  setTimeout(()=>{ t.style.transition='.4s'; t.style.opacity='0'; t.style.transform='translateY(-10px)'; }, 2200);
+  setTimeout(()=>t.remove(), 2700);
+}
+function floatToast(msg, good=true){
+  // 동전 위 작은 표시
+  toast(msg, false);
+}
+
+/* =========================================================
+   모달 제어
+========================================================= */
+function openModal(name){
+  if(name==='ach') renderAch();
+  if(name==='shop') renderShop();
+  if(name==='stock') renderStocks();
+  if(name==='skin') renderSkins();
+  $('modal-'+name).classList.add('show');
+}
+function isOpen(name){ return $('modal-'+name).classList.contains('show'); }
+function closeAll(){ document.querySelectorAll('.modal-bg').forEach(m=>m.classList.remove('show')); }
+
+/* =========================================================
+   이벤트 바인딩
+========================================================= */
+document.querySelectorAll('.tab').forEach(t=> t.onclick=()=>openModal(t.dataset.modal));
+$('skinBtn').onclick=()=>openModal('skin');
+$('rebirthBtn').onclick=doRebirth;
+document.querySelectorAll('[data-close]').forEach(b=> b.onclick=closeAll);
+document.querySelectorAll('.modal-bg').forEach(m=> m.onclick=e=>{ if(e.target===m) closeAll(); });
+
+document.body.addEventListener('click', e=>{
+  const buy = e.target.closest('[data-buy]');
+  if(buy){
+    const item = SHOP.find(i=>i.id===buy.dataset.buy);
+    const cost = shopCost(item);
+    if(S.coins>=cost && (S.shopCount[item.id]||0)<item.max){
+      S.coins-=cost; S.shopCount[item.id]=(S.shopCount[item.id]||0)+1;
+      item.onBuy();
+      toast(`구매 완료: ${item.name}`);
+      refresh(); renderShop(); renderSkins(); save();
+    }
+  }
+  const bs = e.target.closest('[data-buystock]');
+  if(bs){ const id=bs.dataset.buystock; buyStock(id, Math.max(1,parseInt($('qty-'+id).value)||1)); }
+  const ss = e.target.closest('[data-sellstock]');
+  if(ss){ const id=ss.dataset.sellstock; sellStock(id, Math.max(1,parseInt($('qty-'+id).value)||1)); }
+  const eq = e.target.closest('[data-equip]');
+  if(eq){
+    const id=eq.dataset.equip;
+    if(S.ownedSkins.includes(id)){ S.equipped=id; buildCoin(); renderSkins(); toast(`${SKINS[id].name} 장착!`); save(); }
+  }
+});
+
+/* =========================================================
+   자동 투척기 + 주식 틱
+========================================================= */
+setInterval(()=>{ if(S.autoFlip && !spinning) flip(); }, 1000);
+setInterval(tickStocks, 2500);
+
+// 안전 저장: 5초마다 자동 저장 + 창을 떠나거나 닫을 때 저장
+setInterval(save, 5000);
+addEventListener('beforeunload', save);
+addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) save(); });
+
+/* =========================================================
+   시작
+========================================================= */
+load();
+initThree();
+refresh();
+</script>
+</body>
+</html>
